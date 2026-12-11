@@ -1,7 +1,9 @@
+
 #pragma once
 
 #include <array>
 #include <cstdint>
+#include <bitset>
 
 class Board {
 public:
@@ -15,6 +17,8 @@ public:
 
     std::uint8_t getCellConflicts(int index) const;
     bool isCellValid(int index) const;
+    std::bitset<81> getConflicts() const;
+    std::bitset<9> getCandidates(int index) const;
 
 private:
     std::array<std::uint8_t, 81> cells_{};

@@ -57,6 +57,42 @@ bool Board::isCellValid(int index) const {
     return getCellConflicts(index) == NO_CONFLICT;
 }
 
+std::bitset<81> Board::getConflicts() const {
+    std::bitset<81> conflicts{};
+
+    for (int index = 0; index < 81; ++index) {
+        if (!isCellValid(index)) {
+            conflicts.set(index);
+        }
+    }
+
+    return conflicts;
+}
+
+std::bitset<9> Board::getCandidates(int index) const {
+    validateIndex(index);
+
+    std::bitset<9> candidates{};
+
+    if (cells_[index] != 0) {
+        return candidates;
+    }
+
+    int row = getRow(index);
+    int col = getColumn(index);
+    int box = getBox(index);
+
+    for (int digit = 0; digit < 9; ++digit) {
+        if (rowCounts_[row][digit] == 0 &&
+            colCounts_[col][digit] == 0 &&
+            boxCounts_[box][digit] == 0) {
+            candidates.set(digit);
+        }
+    }
+
+    return candidates;
+}
+
 void Board::updateCounts(int index, int newValue) {
     int oldValue = cells_[index];
 

@@ -6,12 +6,25 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# --------------------------------------------------
+# Main application
+# --------------------------------------------------
+
 add_executable(sudoku-vision
     src/main.cpp
     src/core/board.cpp
+    src/core/solver.cpp
 )
 
+# --------------------------------------------------
+# Testing
+# --------------------------------------------------
+
 enable_testing()
+
+# --------------------------------------------------
+# Board tests
+# --------------------------------------------------
 
 add_executable(board-tests
     tests/test_board.cpp
@@ -26,3 +39,50 @@ add_test(
     NAME BoardTests
     COMMAND board-tests
 )
+
+# --------------------------------------------------
+# Solver tests
+# --------------------------------------------------
+
+add_executable(solver-tests
+    tests/test_solver.cpp
+    src/core/board.cpp
+    src/core/solver.cpp
+)
+
+target_include_directories(solver-tests PRIVATE
+    src/core
+)
+
+add_test(
+    NAME SolverTests
+    COMMAND solver-tests
+)
+
+# --------------------------------------------------
+# Dataset tests
+# --------------------------------------------------
+
+set(SOLVER_DATASET
+    "${CMAKE_CURRENT_SOURCE_DIR}/data/processed/solver_test.csv"
+)
+
+if(EXISTS "${SOLVER_DATASET}")
+
+    add_test(
+        NAME SolverDatasetTests
+        COMMAND solver-tests "${SOLVER_DATASET}"
+    )
+
+    set_tests_properties(
+        SolverDatasetTests
+        PROPERTIES TIMEOUT 120
+    )
+
+else()
+
+    message(STATUS
+        "Solver dataset not found. Dataset tests disabled."
+    )
+
+endif()

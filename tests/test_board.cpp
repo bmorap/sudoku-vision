@@ -366,8 +366,15 @@ void testMaximumCount() {
     board.set(0, 0);
 
     check(
-        board.isCellValid(0),
-        "Counter correctly decreases to zero"
+        board.get(0) == 0,
+        "Last repeated digit is cleared"
+    );
+
+    board.set(1, 9);
+
+    check(
+        board.getCellConflicts(1) == Board::NO_CONFLICT,
+        "No phantom conflict after clearing and reinserting"
     );
 }
 
@@ -381,20 +388,30 @@ void testUnrelatedCells() {
     board.set(0, 5);
     board.set(8, 5);
     board.set(4, 7);
-    board.set(80, 5);
+    board.set(40, 5);
 
     check(
-        board.isCellValid(4),
+        board.getCellConflicts(0) == Board::ROW_CONFLICT,
+        "First repeated digit has row-only conflict"
+    );
+
+    check(
+        board.getCellConflicts(8) == Board::ROW_CONFLICT,
+        "Second repeated digit has row-only conflict"
+    );
+
+    check(
+        board.getCellConflicts(4) == Board::NO_CONFLICT,
         "Different digit in conflicting row remains valid"
     );
 
     check(
-        board.isCellValid(40),
+        board.getCellConflicts(40) == Board::NO_CONFLICT,
         "Same digit in unrelated regions remains valid"
     );
 
     check(
-        board.isCellValid(1),
+        board.getCellConflicts(1) == Board::NO_CONFLICT,
         "Empty cell in conflicting row remains valid"
     );
 }
@@ -497,6 +514,7 @@ void testRandomUpdates() {
                 "Random write mismatch at step " +
                     std::to_string(step)
             );
+
             return;
         }
 
