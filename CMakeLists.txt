@@ -1,3 +1,4 @@
+
 cmake_minimum_required(VERSION 3.20)
 
 project(SudokuVision LANGUAGES CXX)
@@ -14,6 +15,7 @@ add_executable(sudoku-vision
     src/main.cpp
     src/core/board.cpp
     src/core/solver.cpp
+    src/core/game.cpp
 )
 
 # --------------------------------------------------
@@ -57,6 +59,25 @@ target_include_directories(solver-tests PRIVATE
 add_test(
     NAME SolverTests
     COMMAND solver-tests
+)
+
+# --------------------------------------------------
+# Game tests
+# --------------------------------------------------
+
+add_executable(game-tests
+    tests/test_game.cpp
+    src/core/board.cpp
+    src/core/game.cpp
+)
+
+target_include_directories(game-tests PRIVATE
+    src/core
+)
+
+add_test(
+    NAME GameTests
+    COMMAND game-tests
 )
 
 # --------------------------------------------------
