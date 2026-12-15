@@ -1,3 +1,4 @@
+
 #pragma once
 
 #include "board.hpp"
@@ -8,7 +9,27 @@
 #include <cstdint>
 
 class Game {
+private:
+
+    static constexpr std::size_t HISTORY_CAPACITY = 4;
+
 public:
+
+    // Serializable state
+    struct SnapshotState {
+        std::array<std::uint8_t, 81> cells{};
+        std::array<std::bitset<9>, 81> notes{};
+    };
+
+    struct State {
+        std::array<std::uint8_t, 81> original{};
+
+        SnapshotState current{};
+
+        std::array<SnapshotState, HISTORY_CAPACITY> history{};
+
+        std::size_t historySize = 0;
+    };
 
     // Initialization
     explicit Game(
@@ -39,9 +60,12 @@ public:
     // Restart
     void reset();
 
-private:
+    // State export and restoration
+    State exportState() const;
 
-    static constexpr std::size_t HISTORY_CAPACITY = 4;
+    static Game fromState(const State& state);
+
+private:
 
     struct Snapshot {
         Board board;

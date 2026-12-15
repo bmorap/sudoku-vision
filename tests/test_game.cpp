@@ -1266,6 +1266,408 @@ void runTest(
 }
 
 // --------------------------------------------------
+// State export and restoration
+// --------------------------------------------------
+
+void testStateRoundTrip() {
+    Game game(PUZZLE);
+
+    // Initial state without history.
+    const ObservedState initial = captureState(game);
+
+    const Game::State initialState = game.exportState();
+
+    check(
+        initialState.original == PUZZLE,
+        "Export preserves original puzzle"
+    );
+
+    check(
+        initialState.historySize == 0,
+        "Initial exported history is empty"
+    );
+
+    Game initialRestored = Game::fromState(initialState);
+
+    check(
+        captureState(initialRestored) == initial,
+        "Initial state round trip"
+    );
+
+    check(
+        !initialRestored.canUndo(),
+        "Restored initial history is empty"
+    );
+
+    // Create a partial history with conflicts and notes.
+    check(game.setValue(2, 5), "Create player conflict");
+    check(game.toggleNote(3, 5), "Create unrestricted note");
+    check(game.toggleNote(3, 9), "Create additional note");
+
+    const ObservedState before = captureState(game);
+
+    const Game::State saved = game.exportState();
+
+    check(
+        saved.original == PUZZLE,
+        "Original puzzle remains unchanged"
+    );
+
+    check(
+        saved.current.cells == before.values,
+        "Export preserves current values"
+    );
+
+    check(
+        saved.current.notes == before.notes,
+        "Export preserves current notes"
+    );
+
+    check(
+        saved.historySize == 3,
+        "Export preserves partial history size"
+    );
+
+    check(
+        captureState(game) == before,
+        "Export does not modify original game"
+    );
+
+    Game restored = Game::fromState(saved);
+
+    check(
+        captureState(restored) == before,
+        "Restored game matches original observable state"
+    );
+
+    check(
+        restored.getBoard().getConflicts().any(),
+        "Player conflicts survive restoration"
+    );
+
+    check(
+        restored.getNotes(3).test(4),
+        "Invalid candidate survives as manual note"
+    );
+
+    check(
+        restored.canUndo(),
+        "Partial history survives restoration"
+    );
+
+    // Verify independence of both Game objects.
+    restored.erase(2);
+
+    check(
+        captureState(game) == before,
+        "Restored game is independent of original"
+    );
+}
+
+// --------------------------------------------------
+// Restored undo history
+// --------------------------------------------------
+
+void testRestoredHistory() {
+    Game game(PUZZLE);
+
+    std::array<ObservedState, 6> states{};
+
+    states[0] = captureState(game);
+
+    check(game.toggleNote(3, 5), "History move 1");
+    states[1] = captureState(game);
+
+    check(game.setValue(2, 5), "History move 2");
+    states[2] = captureState(game);
+
+    check(game.toggleNote(3, 5), "History move 3");
+    states[3] = captureState(game);
+
+    check(game.setValue(5, 9), "History move 4");
+    states[4] = captureState(game);
+
+    check(game.erase(5), "History move 5");
+    states[5] = captureState(game);
+
+    const Game::State saved = game.exportState();
+
+    check(
+        saved.historySize == 4,
+        "Exported history respects capacity"
+    );
+
+    // Verify exported snapshots against recorded states.
+    for (std::size_t i = 0; i < 4; ++i) {
+        check(
+            saved.history[i].cells == states[i + 1].values,
+            "Exported historical values at " +
+                std::to_string(i)
+        );
+
+        check(
+            saved.history[i].notes == states[i + 1].notes,
+            "Exported historical notes at " +
+                std::to_string(i)
+        );
+    }
+
+    Game restored = Game::fromState(saved);
+
+    check(
+        captureState(restored) == states[5],
+        "Restored current state is correct"
+    );
+
+    for (int expected = 4; expected >= 1; --expected) {
+        check(
+            restored.canUndo(),
+            "Restored history is available"
+        );
+
+        check(
+            restored.undo(),
+            "Undo after restoration"
+        );
+
+        check(
+            captureState(restored) == states[expected],
+            "Restored historical state " +
+                std::to_string(expected)
+        );
+    }
+
+    check(
+        !restored.canUndo(),
+        "Restored history exhausted after four undos"
+    );
+
+    check(
+        !restored.undo(),
+        "Fifth undo is rejected after restoration"
+    );
+
+    check(
+        captureState(restored) == states[1],
+        "Oldest retained state is correct"
+    );
+
+    check(
+        captureState(game) == states[5],
+        "Restored undo does not modify original game"
+    );
+}
+
+// --------------------------------------------------
+// Player actions after restoration
+// --------------------------------------------------
+
+void testRestoredGameActions() {
+    Game game(PUZZLE);
+
+    const ObservedState initial = captureState(game);
+
+    game.setValue(2, 5);
+    game.toggleNote(3, 7);
+
+    Game restored = Game::fromState(game.exportState());
+
+    const ObservedState before = captureState(restored);
+
+    check(
+        !restored.setValue(0, 9),
+        "Fixed cells remain protected after restoration"
+    );
+
+    check(
+        captureState(restored) == before,
+        "Rejected action preserves restored state"
+    );
+
+    check(
+        restored.setValue(2, 4),
+        "Restored game accepts replacement"
+    );
+
+    check(
+        restored.getBoard().getConflicts().none(),
+        "Restored counters update correctly"
+    );
+
+    check(
+        restored.undo(),
+        "New move can be undone after restoration"
+    );
+
+    check(
+        captureState(restored) == before,
+        "Undo restores previous restored state"
+    );
+
+    // Complete the restored puzzle.
+    for (int i = 0; i < 81; ++i) {
+        if (!restored.isFixed(i)) {
+            restored.setValue(i, SOLUTION[i]);
+        }
+    }
+
+    check(
+        restored.isSolved(),
+        "Restored game can be completed"
+    );
+
+    const ObservedState solved = captureState(restored);
+
+    Game solvedRestored =
+        Game::fromState(restored.exportState());
+
+    check(
+        solvedRestored.isSolved(),
+        "Victory survives state restoration"
+    );
+
+    check(
+        captureState(solvedRestored) == solved,
+        "Solved state survives restoration"
+    );
+
+    check(
+        solvedRestored.undo(),
+        "Winning move can be undone after restoration"
+    );
+
+    check(
+        !solvedRestored.isSolved(),
+        "Undo removes restored victory"
+    );
+
+    solvedRestored.reset();
+
+    check(
+        captureState(solvedRestored) == initial,
+        "Reset restores original puzzle after restoration"
+    );
+
+    check(
+        !solvedRestored.canUndo(),
+        "Reset clears restored history"
+    );
+}
+
+// --------------------------------------------------
+// Invalid saved states
+// --------------------------------------------------
+
+void testInvalidSavedStates() {
+    Game game(PUZZLE);
+
+    game.setValue(2, 4);
+    game.toggleNote(3, 7);
+
+    const Game::State valid = game.exportState();
+
+    Game::State invalid = valid;
+
+    // Invalid history size.
+    invalid.historySize = 5;
+
+    checkThrows<std::invalid_argument>(
+        [&]() { Game::fromState(invalid); },
+        "Reject excessive saved history size"
+    );
+
+    // Invalid original puzzle.
+    invalid = valid;
+    invalid.original[1] = 5;
+
+    checkThrows<std::invalid_argument>(
+        [&]() { Game::fromState(invalid); },
+        "Reject conflicting original puzzle"
+    );
+
+    invalid = valid;
+    invalid.original[2] = 10;
+
+    checkThrows<std::invalid_argument>(
+        [&]() { Game::fromState(invalid); },
+        "Reject invalid original digit"
+    );
+
+    // Invalid current value.
+    invalid = valid;
+    invalid.current.cells[2] = 10;
+
+    checkThrows<std::invalid_argument>(
+        [&]() { Game::fromState(invalid); },
+        "Reject invalid saved cell value"
+    );
+
+    // Modified fixed cell.
+    invalid = valid;
+    invalid.current.cells[0] = 9;
+
+    checkThrows<std::invalid_argument>(
+        [&]() { Game::fromState(invalid); },
+        "Reject modified saved fixed cell"
+    );
+
+    // Erased fixed cell.
+    invalid = valid;
+    invalid.current.cells[0] = 0;
+
+    checkThrows<std::invalid_argument>(
+        [&]() { Game::fromState(invalid); },
+        "Reject erased saved fixed cell"
+    );
+
+    // Notes in occupied cell.
+    invalid = valid;
+    invalid.current.notes[2].set(0);
+
+    checkThrows<std::invalid_argument>(
+        [&]() { Game::fromState(invalid); },
+        "Reject saved notes in occupied cell"
+    );
+
+    // Notes in fixed cell.
+    invalid = valid;
+    invalid.current.notes[0].set(0);
+
+    checkThrows<std::invalid_argument>(
+        [&]() { Game::fromState(invalid); },
+        "Reject saved notes in fixed cell"
+    );
+
+    // Invalid historical value.
+    invalid = valid;
+    invalid.history[0].cells[2] = 10;
+
+    checkThrows<std::invalid_argument>(
+        [&]() { Game::fromState(invalid); },
+        "Reject invalid historical digit"
+    );
+
+    // Modified historical fixed cell.
+    invalid = valid;
+    invalid.history[0].cells[0] = 9;
+
+    checkThrows<std::invalid_argument>(
+        [&]() { Game::fromState(invalid); },
+        "Reject modified historical fixed cell"
+    );
+
+    // Invalid historical notes.
+    invalid = valid;
+    invalid.history[0].notes[0].set(0);
+
+    checkThrows<std::invalid_argument>(
+        [&]() { Game::fromState(invalid); },
+        "Reject historical notes in occupied cell"
+    );
+}
+
+
+// --------------------------------------------------
 // Main
 // --------------------------------------------------
 
@@ -1290,6 +1692,10 @@ int main() {
     runTest("Alternative solutions", testAlternativeSolutions);
     runTest("Invalid arguments", testInvalidArguments);
     runTest("Invalid initial puzzles", testInvalidPuzzles);
+    runTest("State round trip", testStateRoundTrip);
+    runTest("Restored history", testRestoredHistory);
+    runTest("Restored game actions", testRestoredGameActions);
+    runTest("Invalid saved states", testInvalidSavedStates);
 
     std::cout << "\n=== TEST SUMMARY ===\n\n";
 

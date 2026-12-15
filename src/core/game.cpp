@@ -198,3 +198,107 @@ void Game::reset() {
 
     historySize_ = 0;
 }
+
+
+// --------------------------------------------------
+// State export and restoration
+// --------------------------------------------------
+
+Game::State Game::exportState() const {
+    State state{};
+
+    auto readCells = [](const Board& board) {
+        std::array<std::uint8_t, 81> cells{};
+
+        for (int index = 0; index < 81; ++index) {
+            cells[index] = board.get(index);
+        }
+
+        return cells;
+    };
+
+    // Export original puzzle.
+    state.original = readCells(originalBoard_);
+
+    // Export current board and notes.
+    state.current = {
+        readCells(currentBoard_),
+        notes_
+    };
+
+    // Export valid undo snapshots.
+    state.historySize = historySize_;
+
+    for (std::size_t i = 0; i < historySize_; ++i) {
+        state.history[i] = {
+            readCells(history_[i].board),
+            history_[i].notes
+        };
+    }
+
+    return state;
+}
+
+
+Game Game::fromState(const State& state) {
+    if (state.historySize > HISTORY_CAPACITY) {
+        throw std::invalid_argument(
+            "Invalid history size"
+        );
+    }
+
+    // Initialize and validate original puzzle.
+    Game game(state.original);
+
+    auto restoreBoard = [&state](
+        const SnapshotState& snapshot
+    ) {
+        Board board;
+
+        for (int index = 0; index < 81; ++index) {
+            const auto value = snapshot.cells[index];
+            const auto original = state.original[index];
+
+            if (value > 9) {
+                throw std::invalid_argument(
+                    "Invalid saved cell value"
+                );
+            }
+
+            if (original != 0 && value != original) {
+                throw std::invalid_argument(
+                    "Modified fixed cell"
+                );
+            }
+
+            if (value != 0 && snapshot.notes[index].any()) {
+                throw std::invalid_argument(
+                    "Notes in occupied cell"
+                );
+            }
+
+            // Restore cell and rebuild Board counters.
+            board.set(index, value);
+        }
+
+        return board;
+    };
+
+    // Restore current board and notes.
+    game.currentBoard_ = restoreBoard(state.current);
+    game.notes_ = state.current.notes;
+
+    // Restore valid undo snapshots.
+    for (std::size_t i = 0; i < state.historySize; ++i) {
+        game.history_[i].board =
+            restoreBoard(state.history[i]);
+
+        game.history_[i].notes =
+            state.history[i].notes;
+    }
+
+    game.historySize_ = state.historySize;
+
+    return game;
+}
+

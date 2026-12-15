@@ -107,3 +107,51 @@ else()
     )
 
 endif()
+
+# --------------------------------------------------
+# Core benchmark
+# --------------------------------------------------
+
+add_executable(core-benchmark
+    tests/benchmark_core.cpp
+    src/core/board.cpp
+    src/core/solver.cpp
+    src/core/game.cpp
+)
+
+target_include_directories(core-benchmark PRIVATE
+    src/core
+)
+
+add_executable(catalog-tests
+    tests/test_catalog.cpp
+    src/data/catalog.cpp
+    src/core/board.cpp
+    src/core/game.cpp
+)
+
+target_include_directories(catalog-tests PRIVATE
+    src/data
+    src/core
+)
+
+add_test(
+    NAME CatalogTests
+    COMMAND catalog-tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/data/catalog"
+)
+
+add_executable(persistence-tests
+    tests/test_persistence.cpp
+    src/data/persistence.cpp
+    src/data/catalog.cpp
+    src/core/board.cpp
+    src/core/game.cpp
+)
+
+target_include_directories(persistence-tests PRIVATE
+    src/data
+    src/core
+)
+
+add_test(NAME PersistenceTests COMMAND persistence-tests)
