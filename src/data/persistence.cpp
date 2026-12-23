@@ -1,9 +1,12 @@
-
 #include "persistence.hpp"
+#include "crc32.hpp"
 
 #include <charconv>
+#include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <fstream>
+#include <iterator>
 #include <locale>
 #include <sstream>
 #include <stdexcept>
@@ -13,67 +16,70 @@ namespace fs = std::filesystem;
 
 namespace {
 
-constexpr char COMPLETED_VERSION[] = "SUDOKU_COMPLETED_V1";
-constexpr char ACTIVE_VERSION[] = "SUDOKU_ACTIVE_V2";
+constexpr char COMPLETED_VERSION[] = "SUDOKU_COMPLETED_V2";
+constexpr char ACTIVE_VERSION[] = "SUDOKU_ACTIVE_V3";
 
-void validateId(const std::string& id) {
-    if (!Catalog::isValidId(id)) {
-        throw std::runtime_error("Invalid puzzle ID");
-    }
+using Grid = std::array<std::uint8_t, 81>;
+using Ids = std::unordered_set<std::string>;
+
+// --------------------------------------------------
+// Checksum: last line of every file, "CRC32 xxxxxxxx"
+// --------------------------------------------------
+
+constexpr std::size_t FOOTER_SIZE = 15;
+
+std::string makeFooter(const std::string& payload) {
+    char footer[FOOTER_SIZE + 1];
+
+    std::snprintf(
+        footer, sizeof(footer), "CRC32 %08x\n",
+        static_cast<unsigned int>(crc32(payload))
+    );
+
+    return footer;
 }
 
-std::ifstream openSavedFile(const fs::path& path) {
-    std::ifstream input;
-
-    if (fs::exists(path)) {
-        input.open(path);
-        input.imbue(std::locale::classic());
-
-        if (!input) {
-            throw std::runtime_error("Cannot open: " + path.string());
-        }
+// Returns the content without the footer, or throws if damaged.
+std::string verify(const std::string& text) {
+    if (text.size() < FOOTER_SIZE) {
+        throw std::runtime_error("Incomplete saved file");
     }
 
-    return input;
+    const auto payload = text.substr(0, text.size() - FOOTER_SIZE);
+
+    if (text != payload + makeFooter(payload)) {
+        throw std::runtime_error("Incorrect checksum");
+    }
+
+    return payload;
 }
 
-} // namespace
+// --------------------------------------------------
+// Files
+// --------------------------------------------------
 
-// Storage directory
-
-fs::path Persistence::defaultDirectory() {
-    const char* xdg = std::getenv("XDG_DATA_HOME");
-
-    if (xdg && fs::path(xdg).is_absolute()) {
-        return fs::path(xdg) / "sudoku-vision";
-    }
-
-    const char* home = std::getenv("HOME");
-
-    if (home && fs::path(home).is_absolute()) {
-        return fs::path(home) / ".local/share/sudoku-vision";
-    }
-
-    throw std::runtime_error("Cannot determine data directory");
+fs::path withSuffix(fs::path path, const char* suffix) {
+    path += suffix;
+    return path;
 }
 
-Persistence::Persistence(const fs::path& directory)
-    : directory_(directory) {
-    if (directory_.empty()) {
-        throw std::invalid_argument("Empty persistence directory");
+std::string readFile(const fs::path& path) {
+    std::ifstream input(path, std::ios::binary);
+
+    std::string text(
+        (std::istreambuf_iterator<char>(input)),
+        std::istreambuf_iterator<char>()
+    );
+
+    if (!input.is_open() || input.bad()) {
+        throw std::runtime_error("Cannot read: " + path.string());
     }
+
+    return text;
 }
 
-// Atomic writing
-
-void Persistence::atomicWrite(
-    const fs::path& path,
-    const std::string& content
-) {
-    fs::create_directories(path.parent_path());
-
-    fs::path temporary = path;
-    temporary += ".tmp";
+void atomicWrite(const fs::path& path, const std::string& content) {
+    const auto temporary = withSuffix(path, ".tmp");
 
     try {
         std::ofstream output(temporary, std::ios::binary);
@@ -93,58 +99,81 @@ void Persistence::atomicWrite(
     }
 }
 
-// Completed puzzles
+// The previous version becomes the backup, but only if it is
+// healthy: a damaged file must never replace a good backup.
+void saveWithBackup(const fs::path& path, const std::string& payload) {
+    fs::create_directories(path.parent_path());
 
-void Persistence::saveCompleted(
-    const std::unordered_set<std::string>& completed
-) const {
-    std::string content = std::string(COMPLETED_VERSION) + '\n';
+    std::string previous;
 
-    for (const auto& id : completed) {
-        validateId(id);
-        content += id + '\n';
+    try {
+        previous = readFile(path);
+        verify(previous);
+    } catch (const std::runtime_error&) {
+        previous.clear();
     }
 
-    atomicWrite(directory_ / "completed.txt", content);
+    if (!previous.empty()) {
+        atomicWrite(withSuffix(path, ".bak"), previous);
+    }
+
+    atomicWrite(path, payload + makeFooter(payload));
 }
 
-std::unordered_set<std::string>
-Persistence::loadCompleted() const {
-    auto input = openSavedFile(directory_ / "completed.txt");
+// Tries the main file and then the backup.
+// Parser converts the text into data and throws if it is invalid.
+template <typename Parser>
+auto loadWithBackup(
+    const fs::path& path,
+    Parser parse,
+    LoadStatus* status
+) -> std::optional<decltype(parse(std::string{}))> {
+    const auto backup = withSuffix(path, ".bak");
 
-    if (!input.is_open()) {
-        return {};
+    LoadStatus ignored;
+    LoadStatus& result = status ? *status : ignored;
+
+    result = LoadStatus::Ok;
+
+    if (!fs::exists(path) && !fs::exists(backup)) {
+        return std::nullopt;
     }
 
-    std::string version;
-    input >> version;
-
-    if (version != COMPLETED_VERSION) {
-        throw std::runtime_error("Invalid completed file version");
+    try {
+        return parse(verify(readFile(path)));
+    } catch (const std::exception&) {
+        // Damaged or missing: try the backup.
     }
 
-    std::unordered_set<std::string> completed;
-    std::string id;
-
-    while (input >> id) {
-        validateId(id);
-
-        if (!completed.insert(id).second) {
-            throw std::runtime_error("Duplicate puzzle ID");
-        }
+    try {
+        auto data = parse(verify(readFile(backup)));
+        result = LoadStatus::Recovered;
+        return data;
+    } catch (const std::exception&) {
+        // No valid copy.
     }
 
-    if (input.bad() || !input.eof()) {
-        throw std::runtime_error("Cannot read completed puzzles");
-    }
+    // Set the damaged file aside, so it is never overwritten.
+    // If this fails, the exception reaches the caller.
+    fs::rename(
+        fs::exists(path) ? path : backup,
+        withSuffix(path, ".corrupt")
+    );
+    fs::remove(backup);
 
-    return completed;
+    result = LoadStatus::Lost;
+    return std::nullopt;
 }
 
+// --------------------------------------------------
+// Text conversion
+// --------------------------------------------------
 
-namespace {
-
-using Grid = std::array<std::uint8_t, 81>;
+void validateId(const std::string& id) {
+    if (!Catalog::isValidId(id)) {
+        throw std::runtime_error("Invalid puzzle ID");
+    }
+}
 
 std::string encodeGrid(const Grid& grid) {
     std::string text;
@@ -210,49 +239,38 @@ Difficulty parseDifficulty(const std::string& name) {
     throw std::runtime_error("Invalid saved difficulty");
 }
 
-} // namespace
+// --------------------------------------------------
+// Parsers
+// --------------------------------------------------
 
-// Active game
+Ids parseCompleted(const std::string& text) {
+    std::istringstream input(text);
+    input.imbue(std::locale::classic());
 
-void Persistence::saveActiveGame(const SavedGame& saved) const {
-    validateId(saved.puzzleId);
+    std::string version;
+    input >> version;
 
-    Game::State state{};
-    state.original = saved.gameState.original;
-    state.current = saved.gameState.current;
-
-    // Validate only the state we will actually save.
-    Game::fromState(state);
-
-    std::ostringstream output;
-    output.imbue(std::locale::classic());
-
-    output << ACTIVE_VERSION << '\n'
-           << saved.puzzleId << '\n'
-           << Catalog::difficultyName(saved.difficulty) << '\n'
-           << saved.elapsedSeconds << '\n'
-           << encodeGrid(state.original) << '\n'
-           << encodeGrid(state.current.cells) << '\n';
-
-    for (const auto& notes : state.current.notes) {
-        output << notes.to_ulong() << ' ';
+    if (version != COMPLETED_VERSION) {
+        throw std::runtime_error("Invalid completed file version");
     }
 
-    output << '\n';
+    Ids completed;
+    std::string id;
 
-    if (!output) {
-        throw std::runtime_error("Cannot serialize active game");
+    while (input >> id) {
+        validateId(id);
+
+        if (!completed.insert(id).second) {
+            throw std::runtime_error("Duplicate puzzle ID");
+        }
     }
 
-    atomicWrite(directory_ / "active_game.txt", output.str());
+    return completed;
 }
 
-std::optional<SavedGame> Persistence::loadActiveGame() const {
-    auto input = openSavedFile(directory_ / "active_game.txt");
-
-    if (!input.is_open()) {
-        return std::nullopt;
-    }
+SavedGame parseActiveGame(const std::string& text) {
+    std::istringstream input(text);
+    input.imbue(std::locale::classic());
 
     SavedGame saved{};
     std::string version, difficulty;
@@ -284,7 +302,7 @@ std::optional<SavedGame> Persistence::loadActiveGame() const {
 
     input >> std::ws;
 
-    if (input.bad() || !input.eof()) {
+    if (!input.eof()) {
         throw std::runtime_error("Unexpected saved data");
     }
 
@@ -294,6 +312,106 @@ std::optional<SavedGame> Persistence::loadActiveGame() const {
     return saved;
 }
 
+} // namespace
+
+// --------------------------------------------------
+// Storage directory
+// --------------------------------------------------
+
+fs::path Persistence::defaultDirectory() {
+    const char* xdg = std::getenv("XDG_DATA_HOME");
+
+    if (xdg && fs::path(xdg).is_absolute()) {
+        return fs::path(xdg) / "sudoku-vision";
+    }
+
+    const char* home = std::getenv("HOME");
+
+    if (home && fs::path(home).is_absolute()) {
+        return fs::path(home) / ".local/share/sudoku-vision";
+    }
+
+    throw std::runtime_error("Cannot determine data directory");
+}
+
+Persistence::Persistence(const fs::path& directory)
+    : directory_(directory) {
+    if (directory_.empty()) {
+        throw std::invalid_argument("Empty persistence directory");
+    }
+}
+
+// --------------------------------------------------
+// Completed puzzles
+// --------------------------------------------------
+
+void Persistence::saveCompleted(const Ids& completed) const {
+    std::string content = std::string(COMPLETED_VERSION) + '\n';
+
+    for (const auto& id : completed) {
+        validateId(id);
+        content += id + '\n';
+    }
+
+    saveWithBackup(directory_ / "completed.txt", content);
+}
+
+Ids Persistence::loadCompleted(LoadStatus* status) const {
+    return loadWithBackup(
+        directory_ / "completed.txt", parseCompleted, status
+    ).value_or(Ids{});
+}
+
+// --------------------------------------------------
+// Active game
+// --------------------------------------------------
+
+void Persistence::saveActiveGame(const SavedGame& saved) const {
+    validateId(saved.puzzleId);
+
+    Game::State state{};
+    state.original = saved.gameState.original;
+    state.current = saved.gameState.current;
+
+    // Validate only the state we will actually save.
+    Game::fromState(state);
+
+    std::ostringstream output;
+    output.imbue(std::locale::classic());
+
+    output << ACTIVE_VERSION << '\n'
+           << saved.puzzleId << '\n'
+           << Catalog::difficultyName(saved.difficulty) << '\n'
+           << saved.elapsedSeconds << '\n'
+           << encodeGrid(state.original) << '\n'
+           << encodeGrid(state.current.cells) << '\n';
+
+    for (const auto& notes : state.current.notes) {
+        output << notes.to_ulong() << ' ';
+    }
+
+    output << '\n';
+
+    if (!output) {
+        throw std::runtime_error("Cannot serialize active game");
+    }
+
+    saveWithBackup(directory_ / "active_game.txt", output.str());
+}
+
+std::optional<SavedGame> Persistence::loadActiveGame(
+    LoadStatus* status
+) const {
+    return loadWithBackup(
+        directory_ / "active_game.txt", parseActiveGame, status
+    );
+}
+
 void Persistence::clearActiveGame() const {
-    fs::remove(directory_ / "active_game.txt");
+    const auto path = directory_ / "active_game.txt";
+
+    // Backup first: if this is interrupted, an old
+    // backup cannot bring back a finished game.
+    fs::remove(withSuffix(path, ".bak"));
+    fs::remove(path);
 }

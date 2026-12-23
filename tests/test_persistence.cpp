@@ -1,10 +1,13 @@
 #include "persistence.hpp"
+#include "crc32.hpp"
 
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
+#include <string>
 
 namespace fs = std::filesystem;
 
@@ -94,19 +97,6 @@ void testCompleted(const fs::path& directory) {
 
     check(persistence.loadCompleted().empty(),
           "Completed IDs were not cleared");
-
-    // Corrupted files.
-    for (const auto* content : {
-        "INVALID_VERSION\n",
-        "SUDOKU_COMPLETED_V1\ninvalid\n",
-        "SUDOKU_COMPLETED_V1\n09d492265e77\n09d492265e77\n"
-    }) {
-        std::ofstream(path) << content;
-
-        checkThrows([&] {
-            persistence.loadCompleted();
-        }, "Corrupted file was accepted");
-    }
 }
 
 void testActiveGame(const fs::path& directory) {
@@ -213,19 +203,6 @@ void testActiveGame(const fs::path& directory) {
     check(!fs::exists(directory / "active_game.txt.tmp"),
           "Temporary file remains");
 
-    // Reject corrupted files.
-    for (const auto* content : {
-        "INVALID_VERSION\n",
-        "SUDOKU_ACTIVE_V1\n",
-        "SUDOKU_ACTIVE_V2\n09d492265e77\n"
-    }) {
-        std::ofstream(path) << content;
-
-        checkThrows([&] {
-            persistence.loadActiveGame();
-        }, "Corrupted active game was accepted");
-    }
-
     // Delete active game.
     persistence.clearActiveGame();
 
@@ -234,6 +211,158 @@ void testActiveGame(const fs::path& directory) {
 
     // Clearing a missing file must be safe.
     persistence.clearActiveGame();
+}
+
+// --------------------------------------------------
+// Damaged files
+// --------------------------------------------------
+
+std::string readText(const fs::path& path) {
+    std::ifstream input(path, std::ios::binary);
+
+    return std::string(
+        (std::istreambuf_iterator<char>(input)),
+        std::istreambuf_iterator<char>()
+    );
+}
+
+void writeText(const fs::path& path, const std::string& text) {
+    std::ofstream(path, std::ios::binary) << text;
+}
+
+SavedGame makeSaved(std::uint64_t seconds) {
+    std::array<std::uint8_t, 81> puzzle{};
+    puzzle[0] = 5;
+
+    return SavedGame{
+        "09d492265e77",
+        Difficulty::Easy,
+        seconds,
+        Game(puzzle).exportState()
+    };
+}
+
+void testChecksum() {
+    // Published reference value for CRC-32.
+    static_assert(crc32("123456789") == 0xCBF43926);
+
+    check(crc32("") == 0, "Incorrect empty checksum");
+    check(crc32("sudoku") != crc32("sudokv"),
+          "Different texts have the same checksum");
+}
+
+// Damages every byte, one at a time.
+void testEveryByte(const fs::path& directory) {
+    Persistence persistence(directory);
+    const auto path = directory / "active_game.txt";
+
+    persistence.saveActiveGame(makeSaved(100));
+    persistence.saveActiveGame(makeSaved(200));
+
+    const std::string healthy = readText(path);
+    bool allRecovered = true;
+
+    for (std::size_t i = 0; i < healthy.size(); ++i) {
+        std::string damaged = healthy;
+        damaged[i] = static_cast<char>(damaged[i] ^ 1);
+        writeText(path, damaged);
+
+        LoadStatus status{};
+        const auto loaded = persistence.loadActiveGame(&status);
+
+        allRecovered = allRecovered &&
+            status == LoadStatus::Recovered &&
+            loaded.has_value() &&
+            loaded->elapsedSeconds == 100;
+    }
+
+    check(allRecovered, "A damaged byte was not detected");
+
+    // Truncated and empty files.
+    for (const auto& text : {
+        healthy.substr(0, healthy.size() / 2),
+        std::string{}
+    }) {
+        writeText(path, text);
+
+        LoadStatus status{};
+        const auto loaded = persistence.loadActiveGame(&status);
+
+        check(status == LoadStatus::Recovered && loaded.has_value(),
+              "Incomplete file was not recovered");
+    }
+
+    // Saving must not replace the good backup with damaged data.
+    persistence.saveActiveGame(makeSaved(300));
+    writeText(path, "damaged again");
+
+    auto loaded = persistence.loadActiveGame();
+
+    check(loaded.has_value() && loaded->elapsedSeconds == 100,
+          "Damaged data replaced the backup");
+
+    // A missing main file also uses the backup.
+    fs::remove(path);
+    loaded = persistence.loadActiveGame();
+
+    check(loaded.has_value() && loaded->elapsedSeconds == 100,
+          "Missing file was not recovered");
+
+    // After clearing, the backup must not come back.
+    persistence.saveActiveGame(makeSaved(400));
+    persistence.clearActiveGame();
+
+    LoadStatus status{};
+
+    check(!persistence.loadActiveGame(&status).has_value() &&
+          status == LoadStatus::Ok,
+          "Cleared game came back");
+}
+
+void testLostFiles(const fs::path& directory) {
+    Persistence persistence(directory);
+    const auto path = directory / "completed.txt";
+    const Ids ids{"09d492265e77"};
+
+    persistence.saveCompleted({});
+    persistence.saveCompleted(ids);
+
+    // Old formats have no checksum.
+    writeText(path, "SUDOKU_COMPLETED_V1\n09d492265e77\n");
+    writeText(directory / "completed.txt.bak", "damaged");
+
+    LoadStatus status{};
+
+    check(persistence.loadCompleted(&status).empty() &&
+          status == LoadStatus::Lost,
+          "Lost file was not reported");
+
+    check(readText(directory / "completed.txt.corrupt") ==
+              "SUDOKU_COMPLETED_V1\n09d492265e77\n",
+          "Damaged file was not preserved");
+
+    // The next load is clean, and saving works again.
+    persistence.loadCompleted(&status);
+
+    check(status == LoadStatus::Ok, "Lost file was reported twice");
+
+    persistence.saveCompleted(ids);
+
+    check(persistence.loadCompleted(&status) == ids &&
+          status == LoadStatus::Ok,
+          "Cannot save after losing a file");
+
+    // If it cannot be set aside, do not continue.
+    fs::remove(directory / "completed.txt.corrupt");
+    fs::create_directory(directory / "completed.txt.corrupt");
+    writeText(path, "damaged");
+    fs::remove(directory / "completed.txt.bak");
+
+    checkThrows([&] {
+        persistence.loadCompleted();
+    }, "Continued without preserving the file");
+
+    check(readText(path) == "damaged", "Damaged file was modified");
 }
 
 int main() {
@@ -259,7 +388,13 @@ int main() {
         testActiveGame(directory);
 
         std::cout << "Active game: PASS\n";
-        
+
+        testChecksum();
+        testEveryByte(directory / "damaged");
+        testLostFiles(directory / "lost");
+
+        std::cout << "Damaged files: PASS\n";
+
         std::cout << "Passed checks: " << passed << '\n';
         std::cout << "SUCCESS\n";
     } catch (const std::exception& error) {

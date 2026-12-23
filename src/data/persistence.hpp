@@ -16,6 +16,12 @@ struct SavedGame {
     Game::State gameState{};
 };
 
+enum class LoadStatus {
+    Ok,         // Loaded normally, or there was nothing saved
+    Recovered,  // Damaged file, the backup was used
+    Lost        // No valid copy, the damaged file was set aside
+};
+
 class Persistence {
 public:
     static std::filesystem::path defaultDirectory();
@@ -29,18 +35,19 @@ public:
         const std::unordered_set<std::string>& completed
     ) const;
 
-    std::unordered_set<std::string> loadCompleted() const;
+    std::unordered_set<std::string> loadCompleted(
+        LoadStatus* status = nullptr
+    ) const;
 
     // Active game
     void saveActiveGame(const SavedGame& saved) const;
-    std::optional<SavedGame> loadActiveGame() const;
+
+    std::optional<SavedGame> loadActiveGame(
+        LoadStatus* status = nullptr
+    ) const;
+
     void clearActiveGame() const;
 
 private:
     std::filesystem::path directory_;
-
-    static void atomicWrite(
-        const std::filesystem::path& path,
-        const std::string& content
-    );
 };
