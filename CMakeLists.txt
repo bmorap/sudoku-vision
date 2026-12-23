@@ -155,3 +155,24 @@ target_include_directories(persistence-tests PRIVATE
 )
 
 add_test(NAME PersistenceTests COMMAND persistence-tests)
+
+# --------------------------------------------------
+# Game session tests
+# --------------------------------------------------
+
+add_executable(session-tests
+    tests/test_game_session.cpp
+    src/application/game_session.cpp
+    src/data/persistence.cpp
+    src/data/catalog.cpp
+    src/core/board.cpp
+    src/core/game.cpp
+)
+
+target_include_directories(session-tests PRIVATE
+    src/application
+    src/data
+    src/core
+)
+
+add_test(NAME GameSessionTests COMMAND session-tests)
