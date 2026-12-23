@@ -8,6 +8,7 @@ QtObject {
     readonly property color text: "#0b1b33"
     readonly property color mutedText: "#5b6472"
     readonly property color accent: "#2f76d9"
+    readonly property color shade: "#800b1b33"  // Half transparent
 
     readonly property color boardLine: "#0b1b33"
     readonly property color cellLine: "#c9ced6"

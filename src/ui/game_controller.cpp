@@ -41,6 +41,10 @@ bool GameController::finished() const {
     return hasState(SessionState::Finished);
 }
 
+bool GameController::canContinue() const {
+    return hasState(SessionState::Paused);
+}
+
 bool GameController::canUndo() const {
     return playing() && application_.session()->game.canUndo();
 }
@@ -129,6 +133,11 @@ bool GameController::newGame(int difficulty) {
 
 void GameController::resume() {
     application_.resume();
+    updateView();
+}
+
+void GameController::returnToMenu() {
+    application_.returnToMenu();
     updateView();
 }
 

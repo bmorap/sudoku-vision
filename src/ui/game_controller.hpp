@@ -18,6 +18,7 @@ class GameController : public QObject {
 
     Q_PROPERTY(bool playing READ playing NOTIFY gameChanged)
     Q_PROPERTY(bool finished READ finished NOTIFY gameChanged)
+    Q_PROPERTY(bool canContinue READ canContinue NOTIFY gameChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY gameChanged)
     Q_PROPERTY(int difficulty READ difficulty NOTIFY gameChanged)
 
@@ -43,6 +44,7 @@ public:
 
     bool playing() const;
     bool finished() const;
+    bool canContinue() const;       // There is a paused game
     bool canUndo() const;
     int difficulty() const;         // 0 to 3, or NONE
     qint64 elapsedSeconds() const;
@@ -56,6 +58,7 @@ public:
     // Actions that QML can call
     Q_INVOKABLE bool newGame(int difficulty);
     Q_INVOKABLE void resume();
+    Q_INVOKABLE void returnToMenu();
     Q_INVOKABLE void enterDigit(int digit);
     Q_INVOKABLE void erase();
     Q_INVOKABLE void undo();

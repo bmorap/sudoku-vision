@@ -21,15 +21,6 @@ int main(int argc, char* argv[]) {
 
         GameController controller(application);
 
-        // Temporary until there is a menu: continue the saved game,
-        // or start an easy one.
-        controller.resume();
-
-        if (!controller.playing() &&
-            !controller.newGame(static_cast<int>(Difficulty::Easy))) {
-            return 1;
-        }
-
         QQmlApplicationEngine engine;
 
         engine.setInitialProperties({

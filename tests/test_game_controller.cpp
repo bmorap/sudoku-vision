@@ -207,6 +207,31 @@ void testRecoveredGame() {
     check(controller.playing(), "Cannot resume");
 }
 
+void testMenu() {
+    Fixture f;
+    GameController& c = f.controller;
+
+    check(!c.canContinue(), "There is nothing to continue");
+
+    c.newGame(0);
+    f.play(0, 5);
+    check(!c.canContinue(), "The game is not paused");
+
+    c.returnToMenu();
+    f.checkSynchronized("return to menu");
+    check(c.canContinue() && !c.playing(), "Menu did not pause");
+
+    c.resume();
+    check(c.playing() && c.canUndo(), "Game was not continued");
+
+    f.play(1, 3);
+    f.play(2, 4);
+    c.returnToMenu();
+    f.checkSynchronized("menu after the victory");
+    check(!c.canContinue() && !c.finished(),
+          "A finished game can be continued");
+}
+
 void testClockAndVictory() {
     Fixture f;
     GameController& c = f.controller;
@@ -240,6 +265,7 @@ int main(int argc, char* argv[]) {
         testActions();
         testFailedNewGame();
         testRecoveredGame();
+        testMenu();
         testClockAndVictory();
     } catch (const std::exception& error) {
         std::cerr << "FAILED: " << error.what() << '\n';

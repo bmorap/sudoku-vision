@@ -40,6 +40,9 @@ qt_add_qml_module(sudoku-vision
     RESOURCE_PREFIX /qt/qml
     QML_FILES
         src/ui/qml/Main.qml
+        src/ui/qml/MenuScreen.qml
+        src/ui/qml/GameScreen.qml
+        src/ui/qml/ConfirmDialog.qml
         src/ui/qml/Board.qml
         src/ui/qml/Cell.qml
         src/ui/qml/AppButton.qml
