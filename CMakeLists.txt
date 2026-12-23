@@ -7,15 +7,59 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Quick Test)
+
+# Lets the QML files in src/ui/qml find each other and Theme.
+qt_policy(SET QTP0004 NEW)
+
 # --------------------------------------------------
 # Main application
 # --------------------------------------------------
 
-add_executable(sudoku-vision
+qt_add_executable(sudoku-vision
     src/main.cpp
+    src/ui/game_controller.cpp
+    src/ui/board_model.cpp
+    src/application/application.cpp
+    src/application/game_session.cpp
+    src/data/persistence.cpp
+    src/data/catalog.cpp
     src/core/board.cpp
-    src/core/solver.cpp
     src/core/game.cpp
+)
+
+set_target_properties(sudoku-vision PROPERTIES AUTOMOC ON)
+
+# Theme is a single object shared by all the QML files.
+set_source_files_properties(src/ui/qml/Theme.qml PROPERTIES
+    QT_QML_SINGLETON_TYPE TRUE
+)
+
+qt_add_qml_module(sudoku-vision
+    URI SudokuVision
+    RESOURCE_PREFIX /qt/qml
+    QML_FILES
+        src/ui/qml/Main.qml
+        src/ui/qml/Board.qml
+        src/ui/qml/Cell.qml
+        src/ui/qml/AppButton.qml
+        src/ui/qml/Theme.qml
+)
+
+target_include_directories(sudoku-vision PRIVATE
+    src/ui
+    src/application
+    src/data
+    src/core
+)
+
+# Development path. It will change when the program is installable.
+target_compile_definitions(sudoku-vision PRIVATE
+    CATALOG_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/data/catalog"
+)
+
+target_link_libraries(sudoku-vision PRIVATE
+    Qt6::Quick
 )
 
 # --------------------------------------------------

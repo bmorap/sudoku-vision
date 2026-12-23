@@ -1,108 +1,55 @@
+#include "application.hpp"
+#include "game_controller.hpp"
 
-#include "core/board.hpp"
-#include "core/solver.hpp"
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QVariant>
 
+#include <exception>
 #include <iostream>
-#include <array>
-#include <cstdint>
 
-void printBoard(const std::array<std::uint8_t, 81>& cells) {
-    for (int row = 0; row < 9; ++row) {
-        if (row % 3 == 0) {
-            std::cout << "+-------+-------+-------+\n";
+int main(int argc, char* argv[]) {
+    QGuiApplication qtApplication(argc, argv);
+
+    try {
+        // The order matters: each object uses the previous one,
+        // and they are destroyed in reverse order.
+        Application application(
+            CATALOG_DIRECTORY,
+            Persistence::defaultDirectory()
+        );
+
+        GameController controller(application);
+
+        // Temporary until there is a menu: continue the saved game,
+        // or start an easy one.
+        controller.resume();
+
+        if (!controller.playing() &&
+            !controller.newGame(static_cast<int>(Difficulty::Easy))) {
+            return 1;
         }
 
-        for (int col = 0; col < 9; ++col) {
-            if (col % 3 == 0) {
-                std::cout << "| ";
-            }
+        QQmlApplicationEngine engine;
 
-            int index = row * 9 + col;
+        engine.setInitialProperties({
+            {"controller", QVariant::fromValue(&controller)}
+        });
 
-            if (cells[index] == 0) {
-                std::cout << ". ";
-            } else {
-                std::cout << static_cast<int>(cells[index]) << ' ';
-            }
+        engine.loadFromModule("SudokuVision", "Main");
+
+        if (engine.rootObjects().isEmpty()) {
+            return 1;
         }
 
-        std::cout << "|\n";
-    }
+        const int result = qtApplication.exec();
 
-    std::cout << "+-------+-------+-------+\n";
-}
+        // Stops the timer and saves the final time.
+        application.close();
 
-int main() {
-    const std::array<std::uint8_t, 81> puzzle{
-        5, 3, 0, 0, 7, 0, 0, 0, 0,
-        6, 0, 0, 1, 9, 5, 0, 0, 0,
-        0, 9, 8, 0, 0, 0, 0, 6, 0,
-
-        8, 0, 0, 0, 6, 0, 0, 0, 3,
-        4, 0, 0, 8, 0, 3, 0, 0, 1,
-        7, 0, 0, 0, 2, 0, 0, 0, 6,
-
-        0, 6, 0, 0, 0, 0, 2, 8, 0,
-        0, 0, 0, 4, 1, 9, 0, 0, 5,
-        0, 0, 0, 0, 8, 0, 0, 7, 9
-    };
-
-    const std::array<std::uint8_t, 81> expected{
-        5, 3, 4, 6, 7, 8, 9, 1, 2,
-        6, 7, 2, 1, 9, 5, 3, 4, 8,
-        1, 9, 8, 3, 4, 2, 5, 6, 7,
-
-        8, 5, 9, 7, 6, 1, 4, 2, 3,
-        4, 2, 6, 8, 5, 3, 7, 9, 1,
-        7, 1, 3, 9, 2, 4, 8, 5, 6,
-
-        9, 6, 1, 5, 3, 7, 2, 8, 4,
-        2, 8, 7, 4, 1, 9, 6, 3, 5,
-        3, 4, 5, 2, 8, 6, 1, 7, 9
-    };
-
-    Board board;
-
-    for (int index = 0; index < 81; ++index) {
-        board.set(index, puzzle[index]);
-    }
-
-    std::cout << "\n=== ORIGINAL SUDOKU ===\n\n";
-    printBoard(puzzle);
-
-    std::cout << "\nSolving Sudoku...\n";
-
-    const std::array<std::uint8_t, 81> solution =
-        Solver::solve(board);
-
-    if (solution[0] == 0) {
-        std::cout << "\nNo solution found.\n";
+        return result;
+    } catch (const std::exception& error) {
+        std::cerr << "Error: " << error.what() << '\n';
         return 1;
     }
-
-    std::cout << "\n=== SOLUTION ===\n\n";
-    printBoard(solution);
-
-    bool originalPreserved = true;
-
-    for (int index = 0; index < 81; ++index) {
-        if (board.get(index) != puzzle[index]) {
-            originalPreserved = false;
-            break;
-        }
-    }
-
-    bool correctSolution = (solution == expected);
-
-    std::cout << "\n=== VERIFICATION ===\n\n";
-
-    std::cout << "Solution matches expected: "
-              << (correctSolution ? "YES" : "NO")
-              << '\n';
-
-    std::cout << "Original board preserved: "
-              << (originalPreserved ? "YES" : "NO")
-              << '\n';
-
-    return (correctSolution && originalPreserved) ? 0 : 1;
 }
