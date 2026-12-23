@@ -1,7 +1,7 @@
 import QtQuick
 
-// Covers the screen and asks before doing something permanent.
-Rectangle {
+// Asks before doing something permanent.
+Card {
     id: dialog
 
     property alias title: titleText.text
@@ -16,66 +16,43 @@ Rectangle {
     }
 
     visible: false
-    color: Theme.shade
 
     Keys.onEscapePressed: visible = false
 
-    // Clicks must not reach the buttons behind.
-    MouseArea {
-        anchors.fill: parent
+    Text {
+        id: titleText
+        width: parent.width
+        wrapMode: Text.WordWrap
+        font.pixelSize: 22
+        font.bold: true
+        color: Theme.text
     }
 
-    Rectangle {
-        anchors.centerIn: parent
-        width: 420
-        height: content.height + 48
-        radius: 14
-        color: Theme.background
+    Text {
+        id: messageText
+        width: parent.width
+        wrapMode: Text.WordWrap
+        font.pixelSize: 16
+        color: Theme.mutedText
+    }
 
-        Column {
-            id: content
+    Row {
+        spacing: 12
 
-            x: 24
-            y: 24
-            width: parent.width - 48
-            spacing: 16
+        AppButton {
+            width: 180
+            text: "Cancelar"
+            onClicked: dialog.visible = false
+        }
 
-            Text {
-                id: titleText
-                width: parent.width
-                wrapMode: Text.WordWrap
-                font.pixelSize: 22
-                font.bold: true
-                color: Theme.text
-            }
+        AppButton {
+            id: acceptButton
+            width: 180
+            highlighted: true
 
-            Text {
-                id: messageText
-                width: parent.width
-                wrapMode: Text.WordWrap
-                font.pixelSize: 16
-                color: Theme.mutedText
-            }
-
-            Row {
-                spacing: 12
-
-                AppButton {
-                    width: 180
-                    text: "Cancelar"
-                    onClicked: dialog.visible = false
-                }
-
-                AppButton {
-                    id: acceptButton
-                    width: 180
-                    highlighted: true
-
-                    onClicked: {
-                        dialog.visible = false
-                        dialog.accepted()
-                    }
-                }
+            onClicked: {
+                dialog.visible = false
+                dialog.accepted()
             }
         }
     }

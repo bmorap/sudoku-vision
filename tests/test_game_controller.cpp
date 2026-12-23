@@ -248,6 +248,8 @@ void testClockAndVictory() {
     check(c.finished() && !c.playing() && !c.canUndo(),
           "Victory was not shown");
 
+    check(c.difficultyCompleted(), "Last puzzle was not reported");
+
     const auto final = c.elapsedSeconds();
     time.clear();
 

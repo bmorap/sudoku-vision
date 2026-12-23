@@ -43,6 +43,9 @@ qt_add_qml_module(sudoku-vision
         src/ui/qml/MenuScreen.qml
         src/ui/qml/GameScreen.qml
         src/ui/qml/ConfirmDialog.qml
+        src/ui/qml/Card.qml
+        src/ui/qml/VictoryCard.qml
+        src/ui/qml/Trophy.qml
         src/ui/qml/Board.qml
         src/ui/qml/Cell.qml
         src/ui/qml/AppButton.qml

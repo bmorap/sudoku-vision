@@ -7,6 +7,9 @@ Item {
     required property QtObject controller
     required property var difficulties
 
+    readonly property string time:
+    formatTime(controller.elapsedSeconds)
+
     signal menuRequested()
 
     function formatTime(total) {
@@ -24,6 +27,10 @@ Item {
 
     Keys.onPressed: event => {
         const controller = screen.controller
+
+        if (!controller.playing) {
+            return
+        }
 
         // Accepted unless no case matches.
         event.accepted = true
@@ -71,13 +78,8 @@ Item {
         anchors.verticalCenter: menuButton.verticalCenter
         anchors.left: menuButton.right
         anchors.leftMargin: 32
-        text: screen.formatTime(screen.controller.elapsedSeconds)
-              + "   |   "
-              + (screen.controller.finished
-                 ? "¡Sudoku resuelto!"
-                 : "Dificultad: "
-                   + (screen.difficulties[
-                          screen.controller.difficulty] ?? ""))
+        text: screen.time + "   |   Dificultad: "
+              + (screen.difficulties[screen.controller.difficulty] ?? "")
         font.pixelSize: 20
         font.bold: true
         color: Theme.text

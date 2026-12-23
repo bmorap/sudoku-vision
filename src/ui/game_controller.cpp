@@ -49,6 +49,10 @@ bool GameController::canUndo() const {
     return playing() && application_.session()->game.canUndo();
 }
 
+bool GameController::difficultyCompleted() const {
+    return application_.difficultyCompleted();
+}
+
 int GameController::difficulty() const {
     const GameSession* session = application_.session();
     return session ? static_cast<int>(session->difficulty) : NONE;

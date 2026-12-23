@@ -20,6 +20,8 @@ class GameController : public QObject {
     Q_PROPERTY(bool finished READ finished NOTIFY gameChanged)
     Q_PROPERTY(bool canContinue READ canContinue NOTIFY gameChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY gameChanged)
+    Q_PROPERTY(bool difficultyCompleted READ difficultyCompleted
+               NOTIFY gameChanged)
     Q_PROPERTY(int difficulty READ difficulty NOTIFY gameChanged)
 
     Q_PROPERTY(qint64 elapsedSeconds READ elapsedSeconds
@@ -46,6 +48,7 @@ public:
     bool finished() const;
     bool canContinue() const;       // There is a paused game
     bool canUndo() const;
+    bool difficultyCompleted() const;
     int difficulty() const;         // 0 to 3, or NONE
     qint64 elapsedSeconds() const;
 
