@@ -203,3 +203,31 @@ add_test(
     COMMAND application-tests
         "${CMAKE_CURRENT_SOURCE_DIR}/data/catalog"
 )
+
+
+# --------------------------------------------------
+# Board model tests (Qt)
+# --------------------------------------------------
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Test)
+
+add_executable(board-model-tests
+    tests/test_board_model.cpp
+    src/ui/board_model.cpp
+    src/core/board.cpp
+    src/core/game.cpp
+)
+
+set_target_properties(board-model-tests PROPERTIES AUTOMOC ON)
+
+target_include_directories(board-model-tests PRIVATE
+    src/ui
+    src/core
+)
+
+target_link_libraries(board-model-tests PRIVATE
+    Qt6::Core
+    Qt6::Test
+)
+
+add_test(NAME BoardModelTests COMMAND board-model-tests)
