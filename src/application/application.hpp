@@ -10,7 +10,8 @@
 #include <string>
 #include <unordered_set>
 
-// Coordinates the playing mode. The UI only talks to this class.
+// Coordinates the playing mode. The UI changes the game only through
+// this class. It can read the session, but not modify it.
 //
 // Player actions return true if something changed. If a save fails,
 // the action is kept and the save error handler is called once.

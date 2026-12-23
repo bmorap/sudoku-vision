@@ -231,3 +231,35 @@ target_link_libraries(board-model-tests PRIVATE
 )
 
 add_test(NAME BoardModelTests COMMAND board-model-tests)
+
+# --------------------------------------------------
+# Game controller tests (Qt)
+# --------------------------------------------------
+
+add_executable(game-controller-tests
+    tests/test_game_controller.cpp
+    src/ui/game_controller.cpp
+    src/ui/board_model.cpp
+    src/application/application.cpp
+    src/application/game_session.cpp
+    src/data/persistence.cpp
+    src/data/catalog.cpp
+    src/core/board.cpp
+    src/core/game.cpp
+)
+
+set_target_properties(game-controller-tests PROPERTIES AUTOMOC ON)
+
+target_include_directories(game-controller-tests PRIVATE
+    src/ui
+    src/application
+    src/data
+    src/core
+)
+
+target_link_libraries(game-controller-tests PRIVATE
+    Qt6::Core
+    Qt6::Test
+)
+
+add_test(NAME GameControllerTests COMMAND game-controller-tests)
