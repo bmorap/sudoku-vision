@@ -176,3 +176,30 @@ target_include_directories(session-tests PRIVATE
 )
 
 add_test(NAME GameSessionTests COMMAND session-tests)
+
+# --------------------------------------------------
+# Application tests
+# --------------------------------------------------
+
+add_executable(application-tests
+    tests/test_application.cpp
+    src/application/application.cpp
+    src/application/game_session.cpp
+    src/data/persistence.cpp
+    src/data/catalog.cpp
+    src/core/board.cpp
+    src/core/game.cpp
+    src/core/solver.cpp
+)
+
+target_include_directories(application-tests PRIVATE
+    src/application
+    src/data
+    src/core
+)
+
+add_test(
+    NAME ApplicationTests
+    COMMAND application-tests
+        "${CMAKE_CURRENT_SOURCE_DIR}/data/catalog"
+)
